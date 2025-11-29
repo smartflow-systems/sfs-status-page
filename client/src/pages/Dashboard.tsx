@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SystemStatusBanner } from "@/components/SystemStatusBanner";
 import { ServiceCard } from "@/components/ServiceCard";
@@ -10,6 +12,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -17,103 +20,137 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Activity, AlertTriangle, TrendingUp, Search, Eye } from "lucide-react";
+import { Activity, AlertTriangle, TrendingUp, Search, Eye, RefreshCw } from "lucide-react";
 import { Link } from "wouter";
+import { useToast } from "@/hooks/use-toast";
+import type { Monitor, Incident, IncidentUpdate } from "@shared/schema";
+
+interface IncidentWithDetails extends Incident {
+  updates: IncidentUpdate[];
+  affectedServices: string[];
+}
+
+interface StatusData {
+  overallStatus: "operational" | "degraded" | "down";
+  totalServices: number;
+  activeIncidents: number;
+  averageUptime: string;
+}
 
 export default function Dashboard() {
   const [activeTab, setActiveTab] = useState("overview");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const { toast } = useToast();
 
-  const services = [
-    {
-      name: "API Server",
-      type: "api" as const,
-      status: "operational" as const,
-      uptime: "99.9",
-      responseTime: 123,
-    },
-    {
-      name: "Main Website",
-      type: "website" as const,
-      status: "operational" as const,
-      uptime: "100.0",
-      responseTime: 89,
-    },
-    {
-      name: "Database",
-      type: "database" as const,
-      status: "operational" as const,
-      uptime: "99.7",
-      responseTime: 256,
-    },
-    {
-      name: "CDN",
-      type: "cdn" as const,
-      status: "operational" as const,
-      uptime: "100.0",
-      responseTime: 45,
-    },
-    {
-      name: "Auth Service",
-      type: "api" as const,
-      status: "operational" as const,
-      uptime: "99.8",
-      responseTime: 178,
-    },
-    {
-      name: "Cache Server",
-      type: "database" as const,
-      status: "operational" as const,
-      uptime: "99.9",
-      responseTime: 12,
-    },
-  ];
+  const { data: monitors, isLoading: monitorsLoading } = useQuery<Monitor[]>({
+    queryKey: ["/api/monitors"],
+    refetchInterval: 30000,
+  });
 
-  const incidents = [
-    {
-      title: "API Response Time Degradation",
-      affectedServices: ["API Server", "Database"],
-      status: "resolved" as const,
-      startedAt: "Yesterday at 2:30 PM",
-      updates: [
-        {
-          timestamp: "Yesterday at 4:15 PM",
-          status: "resolved" as const,
-          message: "Issue has been fully resolved. All systems are operating normally.",
-        },
-        {
-          timestamp: "Yesterday at 3:45 PM",
-          status: "monitoring" as const,
-          message: "Response times have improved. Continuing to monitor the situation.",
-        },
-        {
-          timestamp: "Yesterday at 2:30 PM",
-          status: "investigating" as const,
-          message: "We are investigating elevated API response times.",
-        },
-      ],
-    },
-    {
-      title: "Scheduled Database Maintenance",
-      affectedServices: ["Database"],
-      status: "resolved" as const,
-      startedAt: "3 days ago",
-      updates: [
-        {
-          timestamp: "3 days ago",
-          status: "resolved" as const,
-          message: "Maintenance completed successfully. All systems operational.",
-        },
-      ],
-    },
-  ];
+  const { data: incidents, isLoading: incidentsLoading } = useQuery<IncidentWithDetails[]>({
+    queryKey: ["/api/incidents"],
+    refetchInterval: 30000,
+  });
 
-  const filteredServices = services.filter((service) => {
+  const { data: status, isLoading: statusLoading } = useQuery<StatusData>({
+    queryKey: ["/api/status"],
+    refetchInterval: 30000,
+  });
+
+  const addMonitorMutation = useMutation({
+    mutationFn: async (monitor: { name: string; url: string; type: string; interval: string }) => {
+      return apiRequest("POST", "/api/monitors", {
+        name: monitor.name,
+        url: monitor.url,
+        type: monitor.type,
+        interval: parseInt(monitor.interval),
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/monitors"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/status"] });
+      toast({
+        title: "Service added",
+        description: "The service has been added and monitoring has started.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to add service. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const createIncidentMutation = useMutation({
+    mutationFn: async (incident: {
+      title: string;
+      severity: string;
+      affectedService: string;
+      description: string;
+    }) => {
+      return apiRequest("POST", "/api/incidents", {
+        title: incident.title,
+        severity: incident.severity,
+        status: "investigating",
+        message: incident.description,
+        affectedMonitorIds: incident.affectedService ? [incident.affectedService] : [],
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/status"] });
+      toast({
+        title: "Incident created",
+        description: "The incident has been created and stakeholders will be notified.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to create incident. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const checkMonitorMutation = useMutation({
+    mutationFn: async (monitorId: string) => {
+      return apiRequest("POST", `/api/monitors/${monitorId}/check`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/monitors"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/status"] });
+      toast({
+        title: "Health check complete",
+        description: "The service status has been updated.",
+      });
+    },
+  });
+
+  const filteredServices = (monitors || []).filter((service) => {
     const matchesSearch = service.name.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus = statusFilter === "all" || service.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+
+  const formatTimestamp = (date: Date | string | null) => {
+    if (!date) return "Unknown";
+    const d = new Date(date);
+    const now = new Date();
+    const diff = now.getTime() - d.getTime();
+    const minutes = Math.floor(diff / 60000);
+    const hours = Math.floor(diff / 3600000);
+    const days = Math.floor(diff / 86400000);
+    
+    if (minutes < 1) return "Just now";
+    if (minutes < 60) return `${minutes} minutes ago`;
+    if (hours < 24) return `${hours} hours ago`;
+    if (days === 1) return "Yesterday";
+    return `${days} days ago`;
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -143,42 +180,67 @@ export default function Dashboard() {
           </TabsList>
 
           <TabsContent value="overview" className="space-y-6 mt-6">
-            <SystemStatusBanner status="operational" />
+            {statusLoading ? (
+              <Skeleton className="h-24 w-full" />
+            ) : (
+              <SystemStatusBanner status={status?.overallStatus || "operational"} />
+            )}
 
             <div className="grid gap-6 md:grid-cols-3">
-              <MetricCard
-                title="Total Services"
-                value={services.length}
-                icon={Activity}
-                description="Monitored endpoints"
-              />
-              <MetricCard
-                title="Active Incidents"
-                value={0}
-                icon={AlertTriangle}
-                description="Currently investigating"
-              />
-              <MetricCard
-                title="Average Uptime"
-                value="99.8%"
-                icon={TrendingUp}
-                description="Last 30 days"
-              />
+              {statusLoading ? (
+                [1, 2, 3].map((i) => <Skeleton key={i} className="h-32" />)
+              ) : (
+                <>
+                  <MetricCard
+                    title="Total Services"
+                    value={status?.totalServices || 0}
+                    icon={Activity}
+                    description="Monitored endpoints"
+                  />
+                  <MetricCard
+                    title="Active Incidents"
+                    value={status?.activeIncidents || 0}
+                    icon={AlertTriangle}
+                    description="Currently investigating"
+                  />
+                  <MetricCard
+                    title="Average Uptime"
+                    value={`${status?.averageUptime || "100.0"}%`}
+                    icon={TrendingUp}
+                    description="Last 30 days"
+                  />
+                </>
+              )}
             </div>
 
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-semibold">Services Overview</h2>
-              <AddServiceDialog />
+              <AddServiceDialog onAdd={(service) => addMonitorMutation.mutate(service)} />
             </div>
 
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {services.map((service) => (
-                <ServiceCard
-                  key={service.name}
-                  {...service}
-                  onClick={() => console.log(`Viewing ${service.name} details`)}
-                />
-              ))}
+              {monitorsLoading ? (
+                [1, 2, 3].map((i) => <Skeleton key={i} className="h-48" />)
+              ) : monitors && monitors.length > 0 ? (
+                monitors.map((monitor) => (
+                  <ServiceCard
+                    key={monitor.id}
+                    name={monitor.name}
+                    type={monitor.type as "api" | "website" | "database" | "cdn"}
+                    status={monitor.status as "operational" | "degraded" | "down"}
+                    uptime={monitor.uptime || "100.0"}
+                    responseTime={monitor.responseTime || 0}
+                    onClick={() => checkMonitorMutation.mutate(monitor.id)}
+                  />
+                ))
+              ) : (
+                <Card className="col-span-full">
+                  <CardContent className="p-12 text-center">
+                    <p className="text-muted-foreground mb-4">No services configured yet</p>
+                    <AddServiceDialog onAdd={(service) => addMonitorMutation.mutate(service)} />
+                  </CardContent>
+                </Card>
+              )}
             </div>
           </TabsContent>
 
@@ -205,47 +267,66 @@ export default function Dashboard() {
                   <SelectItem value="down">Down</SelectItem>
                 </SelectContent>
               </Select>
-              <AddServiceDialog />
+              <AddServiceDialog onAdd={(service) => addMonitorMutation.mutate(service)} />
             </div>
 
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {filteredServices.map((service) => (
-                <ServiceCard
-                  key={service.name}
-                  {...service}
-                  onClick={() => console.log(`Viewing ${service.name} details`)}
-                />
-              ))}
+              {monitorsLoading ? (
+                [1, 2, 3].map((i) => <Skeleton key={i} className="h-48" />)
+              ) : filteredServices.length > 0 ? (
+                filteredServices.map((monitor) => (
+                  <ServiceCard
+                    key={monitor.id}
+                    name={monitor.name}
+                    type={monitor.type as "api" | "website" | "database" | "cdn"}
+                    status={monitor.status as "operational" | "degraded" | "down"}
+                    uptime={monitor.uptime || "100.0"}
+                    responseTime={monitor.responseTime || 0}
+                    onClick={() => checkMonitorMutation.mutate(monitor.id)}
+                  />
+                ))
+              ) : (
+                <Card className="col-span-full">
+                  <CardContent className="p-12 text-center">
+                    <p className="text-muted-foreground">No services match your filters</p>
+                  </CardContent>
+                </Card>
+              )}
             </div>
-
-            {filteredServices.length === 0 && (
-              <Card>
-                <CardContent className="p-12 text-center">
-                  <p className="text-muted-foreground">No services match your filters</p>
-                </CardContent>
-              </Card>
-            )}
           </TabsContent>
 
           <TabsContent value="incidents" className="space-y-6 mt-6">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-semibold">Incident Management</h2>
-              <CreateIncidentDialog />
+              <CreateIncidentDialog onCreateIncident={(incident) => createIncidentMutation.mutate(incident)} />
             </div>
 
             <div className="space-y-4">
-              {incidents.map((incident, i) => (
-                <IncidentCard key={i} {...incident} />
-              ))}
+              {incidentsLoading ? (
+                [1, 2].map((i) => <Skeleton key={i} className="h-32" />)
+              ) : incidents && incidents.length > 0 ? (
+                incidents.map((incident) => (
+                  <IncidentCard
+                    key={incident.id}
+                    title={incident.title}
+                    affectedServices={incident.affectedServices}
+                    status={incident.status as "investigating" | "identified" | "monitoring" | "resolved"}
+                    startedAt={formatTimestamp(incident.createdAt)}
+                    updates={incident.updates.map((u) => ({
+                      timestamp: formatTimestamp(u.createdAt),
+                      status: u.status as "investigating" | "identified" | "monitoring" | "resolved",
+                      message: u.message,
+                    }))}
+                  />
+                ))
+              ) : (
+                <Card>
+                  <CardContent className="p-12 text-center">
+                    <p className="text-muted-foreground">No incidents to display</p>
+                  </CardContent>
+                </Card>
+              )}
             </div>
-
-            {incidents.length === 0 && (
-              <Card>
-                <CardContent className="p-12 text-center">
-                  <p className="text-muted-foreground">No incidents to display</p>
-                </CardContent>
-              </Card>
-            )}
           </TabsContent>
         </Tabs>
       </main>

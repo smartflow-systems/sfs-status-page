@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
@@ -19,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AlertTriangle } from "lucide-react";
+import type { Monitor } from "@shared/schema";
 
 interface CreateIncidentDialogProps {
   trigger?: React.ReactNode;
@@ -34,11 +36,18 @@ export function CreateIncidentDialog({ trigger, onCreateIncident }: CreateIncide
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [severity, setSeverity] = useState("major");
-  const [affectedService, setAffectedService] = useState("api");
+  const [affectedService, setAffectedService] = useState("");
   const [description, setDescription] = useState("");
+
+  const { data: monitors } = useQuery<Monitor[]>({
+    queryKey: ["/api/monitors"],
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!affectedService) {
+      return;
+    }
     console.log("Creating incident:", { title, severity, affectedService, description });
     if (onCreateIncident) {
       onCreateIncident({ title, severity, affectedService, description });
@@ -46,7 +55,7 @@ export function CreateIncidentDialog({ trigger, onCreateIncident }: CreateIncide
     setOpen(false);
     setTitle("");
     setSeverity("major");
-    setAffectedService("api");
+    setAffectedService("");
     setDescription("");
   };
 
@@ -96,13 +105,18 @@ export function CreateIncidentDialog({ trigger, onCreateIncident }: CreateIncide
             <Label htmlFor="affected-service">Affected Service</Label>
             <Select value={affectedService} onValueChange={setAffectedService}>
               <SelectTrigger id="affected-service" data-testid="select-affected-service">
-                <SelectValue />
+                <SelectValue placeholder="Select a service" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="api">API Server</SelectItem>
-                <SelectItem value="website">Main Website</SelectItem>
-                <SelectItem value="database">Database</SelectItem>
-                <SelectItem value="cdn">CDN</SelectItem>
+                {monitors && monitors.length > 0 ? (
+                  monitors.map((monitor) => (
+                    <SelectItem key={monitor.id} value={monitor.id}>
+                      {monitor.name}
+                    </SelectItem>
+                  ))
+                ) : (
+                  <SelectItem value="none" disabled>No services available</SelectItem>
+                )}
               </SelectContent>
             </Select>
           </div>
@@ -122,7 +136,7 @@ export function CreateIncidentDialog({ trigger, onCreateIncident }: CreateIncide
             <Button type="button" variant="outline" onClick={() => setOpen(false)} data-testid="button-cancel">
               Cancel
             </Button>
-            <Button type="submit" data-testid="button-submit">
+            <Button type="submit" disabled={!affectedService || !title || !description} data-testid="button-submit">
               Create Incident
             </Button>
           </div>
