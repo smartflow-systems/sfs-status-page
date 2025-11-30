@@ -649,6 +649,208 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/maintenance", async (req, res) => {
+    try {
+      const windows = await storage.getMaintenanceWindows();
+      const windowsWithMonitors = await Promise.all(
+        windows.map(async (window) => {
+          const monitors = await storage.getMaintenanceMonitors(window.id);
+          return {
+            ...window,
+            affectedMonitors: monitors.map(m => m.name),
+            affectedMonitorIds: monitors.map(m => m.id),
+          };
+        })
+      );
+      res.json(windowsWithMonitors);
+    } catch (error) {
+      console.error("Failed to fetch maintenance windows:", error);
+      res.status(500).json({ error: "Failed to fetch maintenance windows" });
+    }
+  });
+
+  app.post("/api/maintenance", async (req, res) => {
+    try {
+      const { title, description, startTime, endTime, monitorIds } = req.body;
+      
+      if (!title || !startTime || !endTime) {
+        return res.status(400).json({ error: "Title, start time, and end time are required" });
+      }
+      
+      const window = await storage.createMaintenanceWindow(
+        { title, description, startTime: new Date(startTime), endTime: new Date(endTime) },
+        monitorIds || []
+      );
+      
+      eventBus.emit("maintenance:created", { 
+        window,
+        timestamp: Date.now(),
+      });
+      
+      res.status(201).json(window);
+    } catch (error) {
+      console.error("Failed to create maintenance window:", error);
+      res.status(500).json({ error: "Failed to create maintenance window" });
+    }
+  });
+
+  app.patch("/api/maintenance/:id", async (req, res) => {
+    try {
+      const window = await storage.updateMaintenanceWindow(req.params.id, req.body);
+      if (!window) {
+        return res.status(404).json({ error: "Maintenance window not found" });
+      }
+      res.json(window);
+    } catch (error) {
+      console.error("Failed to update maintenance window:", error);
+      res.status(500).json({ error: "Failed to update maintenance window" });
+    }
+  });
+
+  app.delete("/api/maintenance/:id", async (req, res) => {
+    try {
+      await storage.deleteMaintenanceWindow(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Failed to delete maintenance window:", error);
+      res.status(500).json({ error: "Failed to delete maintenance window" });
+    }
+  });
+
+  app.get("/api/templates", async (req, res) => {
+    try {
+      const templates = await storage.getIncidentTemplates();
+      res.json(templates);
+    } catch (error) {
+      console.error("Failed to fetch incident templates:", error);
+      res.status(500).json({ error: "Failed to fetch incident templates" });
+    }
+  });
+
+  app.post("/api/templates", async (req, res) => {
+    try {
+      const { name, title, severity, description } = req.body;
+      
+      if (!name || !title) {
+        return res.status(400).json({ error: "Name and title are required" });
+      }
+      
+      const template = await storage.createIncidentTemplate({ name, title, severity, description });
+      res.status(201).json(template);
+    } catch (error) {
+      console.error("Failed to create incident template:", error);
+      res.status(500).json({ error: "Failed to create incident template" });
+    }
+  });
+
+  app.patch("/api/templates/:id", async (req, res) => {
+    try {
+      const template = await storage.updateIncidentTemplate(req.params.id, req.body);
+      if (!template) {
+        return res.status(404).json({ error: "Template not found" });
+      }
+      res.json(template);
+    } catch (error) {
+      console.error("Failed to update incident template:", error);
+      res.status(500).json({ error: "Failed to update incident template" });
+    }
+  });
+
+  app.delete("/api/templates/:id", async (req, res) => {
+    try {
+      await storage.deleteIncidentTemplate(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Failed to delete incident template:", error);
+      res.status(500).json({ error: "Failed to delete incident template" });
+    }
+  });
+
+  app.get("/api/webhooks", async (req, res) => {
+    try {
+      const webhooks = await storage.getWebhooks();
+      const sanitizedWebhooks = webhooks.map(w => ({
+        ...w,
+        secret: w.secret ? "••••••••" : null,
+      }));
+      res.json(sanitizedWebhooks);
+    } catch (error) {
+      console.error("Failed to fetch webhooks:", error);
+      res.status(500).json({ error: "Failed to fetch webhooks" });
+    }
+  });
+
+  app.post("/api/webhooks", async (req, res) => {
+    try {
+      const { name, url, events } = req.body;
+      
+      if (!name || !url || !events || events.length === 0) {
+        return res.status(400).json({ error: "Name, URL, and at least one event type are required" });
+      }
+      
+      const webhook = await storage.createWebhook({ name, url, events });
+      res.status(201).json({
+        ...webhook,
+        secret: webhook.secret ? "••••••••" : null,
+      });
+    } catch (error) {
+      console.error("Failed to create webhook:", error);
+      res.status(500).json({ error: "Failed to create webhook" });
+    }
+  });
+
+  app.patch("/api/webhooks/:id", async (req, res) => {
+    try {
+      const webhook = await storage.updateWebhook(req.params.id, req.body);
+      if (!webhook) {
+        return res.status(404).json({ error: "Webhook not found" });
+      }
+      res.json({
+        ...webhook,
+        secret: webhook.secret ? "••••••••" : null,
+      });
+    } catch (error) {
+      console.error("Failed to update webhook:", error);
+      res.status(500).json({ error: "Failed to update webhook" });
+    }
+  });
+
+  app.delete("/api/webhooks/:id", async (req, res) => {
+    try {
+      await storage.deleteWebhook(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Failed to delete webhook:", error);
+      res.status(500).json({ error: "Failed to delete webhook" });
+    }
+  });
+
+  app.get("/api/settings/status-page", async (req, res) => {
+    try {
+      const settings = await storage.getStatusPageSettings();
+      res.json(settings || {
+        companyName: "Status Monitor",
+        primaryColor: "#FFD700",
+        showUptime: true,
+        showResponseTime: true,
+        showIncidentHistory: true,
+      });
+    } catch (error) {
+      console.error("Failed to fetch status page settings:", error);
+      res.status(500).json({ error: "Failed to fetch settings" });
+    }
+  });
+
+  app.patch("/api/settings/status-page", async (req, res) => {
+    try {
+      const settings = await storage.updateStatusPageSettings(req.body);
+      res.json(settings);
+    } catch (error) {
+      console.error("Failed to update status page settings:", error);
+      res.status(500).json({ error: "Failed to update settings" });
+    }
+  });
+
   const httpServer = createServer(app);
 
   eventBus.initialize(httpServer);

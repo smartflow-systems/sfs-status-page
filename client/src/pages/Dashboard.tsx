@@ -12,6 +12,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { LiveIndicator } from "@/components/LiveIndicator";
 import { RealtimeChart, LiveTimeline } from "@/components/RealtimeChart";
 import { AnalyticsDashboard } from "@/components/AnalyticsDashboard";
+import { SettingsPanel } from "@/components/SettingsPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Activity, AlertTriangle, TrendingUp, Search, Eye, RefreshCw, BarChart3, Rss, Code } from "lucide-react";
+import { Activity, AlertTriangle, TrendingUp, Search, Eye, RefreshCw, BarChart3, Rss, Code, Settings } from "lucide-react";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { useWebSocket } from "@/hooks/useWebSocket";
@@ -202,6 +203,10 @@ export default function Dashboard() {
             <TabsTrigger value="analytics" data-testid="tab-analytics">
               <BarChart3 className="w-4 h-4 mr-1" />
               Analytics
+            </TabsTrigger>
+            <TabsTrigger value="settings" data-testid="tab-settings">
+              <Settings className="w-4 h-4 mr-1" />
+              Settings
             </TabsTrigger>
           </TabsList>
 
@@ -406,6 +411,10 @@ export default function Dashboard() {
                 </CardContent>
               </Card>
             </div>
+          </TabsContent>
+
+          <TabsContent value="settings" className="space-y-6 mt-6">
+            <SettingsPanel />
           </TabsContent>
         </Tabs>
       </main>

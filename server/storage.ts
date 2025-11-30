@@ -6,7 +6,13 @@ import {
   incidentMonitors,
   pingHistory, type PingHistory, type InsertPingHistory,
   subscribers, type Subscriber, type InsertSubscriber,
+  maintenanceWindows, type MaintenanceWindow, type InsertMaintenanceWindow,
+  maintenanceMonitors,
+  incidentTemplates, type IncidentTemplate, type InsertIncidentTemplate,
+  webhooks, type Webhook, type InsertWebhook,
+  statusPageSettings,
 } from "@shared/schema";
+import type { StatusPageSettings } from "@shared/schema";
 import { db, pool } from "./db";
 import { eq, desc, and, gte, inArray } from "drizzle-orm";
 
@@ -45,6 +51,28 @@ export interface IStorage {
   validateMonitorIds(ids: string[]): Promise<boolean>;
   
   createSubscriber(subscriber: InsertSubscriber): Promise<Subscriber>;
+  
+  getMaintenanceWindows(): Promise<MaintenanceWindow[]>;
+  getMaintenanceWindow(id: string): Promise<MaintenanceWindow | undefined>;
+  createMaintenanceWindow(window: InsertMaintenanceWindow, monitorIds: string[]): Promise<MaintenanceWindow>;
+  updateMaintenanceWindow(id: string, updates: Partial<MaintenanceWindow>): Promise<MaintenanceWindow | undefined>;
+  deleteMaintenanceWindow(id: string): Promise<void>;
+  getMaintenanceMonitors(maintenanceId: string): Promise<Monitor[]>;
+  
+  getIncidentTemplates(): Promise<IncidentTemplate[]>;
+  getIncidentTemplate(id: string): Promise<IncidentTemplate | undefined>;
+  createIncidentTemplate(template: InsertIncidentTemplate): Promise<IncidentTemplate>;
+  updateIncidentTemplate(id: string, updates: Partial<IncidentTemplate>): Promise<IncidentTemplate | undefined>;
+  deleteIncidentTemplate(id: string): Promise<void>;
+  
+  getWebhooks(): Promise<Webhook[]>;
+  getWebhook(id: string): Promise<Webhook | undefined>;
+  createWebhook(webhook: InsertWebhook): Promise<Webhook>;
+  updateWebhook(id: string, updates: Partial<Webhook>): Promise<Webhook | undefined>;
+  deleteWebhook(id: string): Promise<void>;
+  
+  getStatusPageSettings(): Promise<StatusPageSettings | undefined>;
+  updateStatusPageSettings(settings: Partial<StatusPageSettings>): Promise<StatusPageSettings>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -245,6 +273,154 @@ export class DatabaseStorage implements IStorage {
   async createSubscriber(insertSubscriber: InsertSubscriber): Promise<Subscriber> {
     const [subscriber] = await db.insert(subscribers).values(insertSubscriber).returning();
     return subscriber;
+  }
+
+  async getMaintenanceWindows(): Promise<MaintenanceWindow[]> {
+    return db.select().from(maintenanceWindows).orderBy(desc(maintenanceWindows.startTime));
+  }
+
+  async getMaintenanceWindow(id: string): Promise<MaintenanceWindow | undefined> {
+    const [window] = await db.select().from(maintenanceWindows).where(eq(maintenanceWindows.id, id));
+    return window || undefined;
+  }
+
+  async createMaintenanceWindow(insertWindow: InsertMaintenanceWindow, monitorIds: string[]): Promise<MaintenanceWindow> {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      
+      const result = await client.query(
+        `INSERT INTO maintenance_windows (id, title, description, start_time, end_time, status, created_at) 
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, 'scheduled', NOW()) 
+         RETURNING *`,
+        [insertWindow.title, insertWindow.description || null, insertWindow.startTime, insertWindow.endTime]
+      );
+      const window = result.rows[0];
+      
+      for (const monitorId of monitorIds) {
+        await client.query(
+          `INSERT INTO maintenance_monitors (id, maintenance_id, monitor_id) 
+           VALUES (gen_random_uuid(), $1, $2)`,
+          [window.id, monitorId]
+        );
+      }
+      
+      await client.query('COMMIT');
+      
+      return {
+        id: window.id,
+        title: window.title,
+        description: window.description,
+        startTime: window.start_time,
+        endTime: window.end_time,
+        status: window.status,
+        createdAt: window.created_at,
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async updateMaintenanceWindow(id: string, updates: Partial<MaintenanceWindow>): Promise<MaintenanceWindow | undefined> {
+    const [window] = await db
+      .update(maintenanceWindows)
+      .set(updates)
+      .where(eq(maintenanceWindows.id, id))
+      .returning();
+    return window || undefined;
+  }
+
+  async deleteMaintenanceWindow(id: string): Promise<void> {
+    await db.delete(maintenanceWindows).where(eq(maintenanceWindows.id, id));
+  }
+
+  async getMaintenanceMonitors(maintenanceId: string): Promise<Monitor[]> {
+    const affected = await db
+      .select({ monitor: monitors })
+      .from(maintenanceMonitors)
+      .innerJoin(monitors, eq(maintenanceMonitors.monitorId, monitors.id))
+      .where(eq(maintenanceMonitors.maintenanceId, maintenanceId));
+    return affected.map(a => a.monitor);
+  }
+
+  async getIncidentTemplates(): Promise<IncidentTemplate[]> {
+    return db.select().from(incidentTemplates).orderBy(incidentTemplates.name);
+  }
+
+  async getIncidentTemplate(id: string): Promise<IncidentTemplate | undefined> {
+    const [template] = await db.select().from(incidentTemplates).where(eq(incidentTemplates.id, id));
+    return template || undefined;
+  }
+
+  async createIncidentTemplate(insertTemplate: InsertIncidentTemplate): Promise<IncidentTemplate> {
+    const [template] = await db.insert(incidentTemplates).values(insertTemplate).returning();
+    return template;
+  }
+
+  async updateIncidentTemplate(id: string, updates: Partial<IncidentTemplate>): Promise<IncidentTemplate | undefined> {
+    const [template] = await db
+      .update(incidentTemplates)
+      .set(updates)
+      .where(eq(incidentTemplates.id, id))
+      .returning();
+    return template || undefined;
+  }
+
+  async deleteIncidentTemplate(id: string): Promise<void> {
+    await db.delete(incidentTemplates).where(eq(incidentTemplates.id, id));
+  }
+
+  async getWebhooks(): Promise<Webhook[]> {
+    return db.select().from(webhooks).orderBy(webhooks.name);
+  }
+
+  async getWebhook(id: string): Promise<Webhook | undefined> {
+    const [webhook] = await db.select().from(webhooks).where(eq(webhooks.id, id));
+    return webhook || undefined;
+  }
+
+  async createWebhook(insertWebhook: InsertWebhook): Promise<Webhook> {
+    const [webhook] = await db.insert(webhooks).values({
+      ...insertWebhook,
+      secret: crypto.randomUUID().replace(/-/g, ''),
+    }).returning();
+    return webhook;
+  }
+
+  async updateWebhook(id: string, updates: Partial<Webhook>): Promise<Webhook | undefined> {
+    const [webhook] = await db
+      .update(webhooks)
+      .set(updates)
+      .where(eq(webhooks.id, id))
+      .returning();
+    return webhook || undefined;
+  }
+
+  async deleteWebhook(id: string): Promise<void> {
+    await db.delete(webhooks).where(eq(webhooks.id, id));
+  }
+
+  async getStatusPageSettings(): Promise<StatusPageSettings | undefined> {
+    const [settings] = await db.select().from(statusPageSettings).limit(1);
+    return settings || undefined;
+  }
+
+  async updateStatusPageSettings(updates: Partial<StatusPageSettings>): Promise<StatusPageSettings> {
+    const existing = await this.getStatusPageSettings();
+    if (existing) {
+      const [settings] = await db
+        .update(statusPageSettings)
+        .set({ ...updates, updatedAt: new Date() })
+        .where(eq(statusPageSettings.id, existing.id))
+        .returning();
+      return settings;
+    } else {
+      const [settings] = await db.insert(statusPageSettings).values(updates as any).returning();
+      return settings;
+    }
   }
 }
 
