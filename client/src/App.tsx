@@ -23,13 +23,13 @@ function App() {
     // Initialize circuit flow after component mounts
     const initCircuit = () => {
       const canvas = document.getElementById('circuit-canvas') as HTMLCanvasElement;
-      if (canvas && (window as any).initCircuitFlow) {
-        (window as any).initCircuitFlow();
+      if (canvas && (window as any).initSFSCircuitFlow) {
+        (window as any).initSFSCircuitFlow();
       }
     };
     
-    // Small delay to ensure canvas is ready
-    setTimeout(initCircuit, 100);
+    // Wait for canvas to be ready
+    setTimeout(initCircuit, 50);
   }, []);
 
   return (
