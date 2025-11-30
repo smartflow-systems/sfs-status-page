@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ServiceDependencyGraph } from "./ServiceDependencyGraph";
 import { 
   LineChart, 
   Line, 
@@ -312,6 +313,8 @@ export function AnalyticsDashboard() {
           </div>
         </CardContent>
       </Card>
+
+      <ServiceDependencyGraph />
     </div>
   );
 }

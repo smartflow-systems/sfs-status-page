@@ -7,6 +7,8 @@ export type EventType =
   | "incident:created"
   | "incident:updated"
   | "incident:resolved"
+  | "incident:comment"
+  | "maintenance:created"
   | "status:changed";
 
 export interface WSEvent {

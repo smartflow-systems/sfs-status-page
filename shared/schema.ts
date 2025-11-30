@@ -270,3 +270,5 @@ export const statusPageSettings = pgTable("status_page_settings", {
   showIncidentHistory: boolean("show_incident_history").default(true),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+export type StatusPageSettings = typeof statusPageSettings.$inferSelect;
