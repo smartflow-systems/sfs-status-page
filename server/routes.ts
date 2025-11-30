@@ -851,6 +851,97 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/incidents/:id/comments", async (req, res) => {
+    try {
+      const comments = await storage.getIncidentComments(req.params.id);
+      res.json(comments);
+    } catch (error) {
+      console.error("Failed to fetch incident comments:", error);
+      res.status(500).json({ error: "Failed to fetch comments" });
+    }
+  });
+
+  app.post("/api/incidents/:id/comments", async (req, res) => {
+    try {
+      const { content, mentions } = req.body;
+      
+      if (!content || content.trim().length === 0) {
+        return res.status(400).json({ error: "Comment content is required" });
+      }
+      
+      const extractedMentions = content.match(/@\w+/g)?.map((m: string) => m.slice(1)) || [];
+      
+      const comment = await storage.createIncidentComment({
+        incidentId: req.params.id,
+        content,
+        mentions: mentions || extractedMentions,
+      });
+      
+      eventBus.emit("incident:comment", {
+        incidentId: req.params.id,
+        comment,
+        timestamp: Date.now(),
+      });
+      
+      res.status(201).json(comment);
+    } catch (error) {
+      console.error("Failed to create incident comment:", error);
+      res.status(500).json({ error: "Failed to create comment" });
+    }
+  });
+
+  app.get("/api/dependencies", async (req, res) => {
+    try {
+      const dependencies = await storage.getServiceDependencies();
+      const monitors = await storage.getMonitors();
+      
+      const monitorMap = new Map(monitors.map(m => [m.id, m]));
+      
+      const enrichedDependencies = dependencies.map(d => ({
+        ...d,
+        parentName: monitorMap.get(d.parentId)?.name || "Unknown",
+        childName: monitorMap.get(d.childId)?.name || "Unknown",
+        parentStatus: monitorMap.get(d.parentId)?.status || "unknown",
+        childStatus: monitorMap.get(d.childId)?.status || "unknown",
+      }));
+      
+      res.json(enrichedDependencies);
+    } catch (error) {
+      console.error("Failed to fetch service dependencies:", error);
+      res.status(500).json({ error: "Failed to fetch dependencies" });
+    }
+  });
+
+  app.post("/api/dependencies", async (req, res) => {
+    try {
+      const { parentId, childId, dependencyType } = req.body;
+      
+      if (!parentId || !childId) {
+        return res.status(400).json({ error: "Parent and child service IDs are required" });
+      }
+      
+      if (parentId === childId) {
+        return res.status(400).json({ error: "A service cannot depend on itself" });
+      }
+      
+      const dependency = await storage.createServiceDependency(parentId, childId, dependencyType);
+      res.status(201).json(dependency);
+    } catch (error) {
+      console.error("Failed to create service dependency:", error);
+      res.status(500).json({ error: "Failed to create dependency" });
+    }
+  });
+
+  app.delete("/api/dependencies/:id", async (req, res) => {
+    try {
+      await storage.deleteServiceDependency(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Failed to delete service dependency:", error);
+      res.status(500).json({ error: "Failed to delete dependency" });
+    }
+  });
+
   const httpServer = createServer(app);
 
   eventBus.initialize(httpServer);

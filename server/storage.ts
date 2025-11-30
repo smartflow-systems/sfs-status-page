@@ -11,6 +11,8 @@ import {
   incidentTemplates, type IncidentTemplate, type InsertIncidentTemplate,
   webhooks, type Webhook, type InsertWebhook,
   statusPageSettings,
+  incidentComments, type IncidentComment, type InsertIncidentComment,
+  serviceDependencies, type ServiceDependency,
 } from "@shared/schema";
 import type { StatusPageSettings } from "@shared/schema";
 import { db, pool } from "./db";
@@ -73,6 +75,13 @@ export interface IStorage {
   
   getStatusPageSettings(): Promise<StatusPageSettings | undefined>;
   updateStatusPageSettings(settings: Partial<StatusPageSettings>): Promise<StatusPageSettings>;
+  
+  getIncidentComments(incidentId: string): Promise<IncidentComment[]>;
+  createIncidentComment(comment: InsertIncidentComment): Promise<IncidentComment>;
+  
+  getServiceDependencies(): Promise<ServiceDependency[]>;
+  createServiceDependency(parentId: string, childId: string, dependencyType?: string): Promise<ServiceDependency>;
+  deleteServiceDependency(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -421,6 +430,36 @@ export class DatabaseStorage implements IStorage {
       const [settings] = await db.insert(statusPageSettings).values(updates as any).returning();
       return settings;
     }
+  }
+
+  async getIncidentComments(incidentId: string): Promise<IncidentComment[]> {
+    return db
+      .select()
+      .from(incidentComments)
+      .where(eq(incidentComments.incidentId, incidentId))
+      .orderBy(incidentComments.createdAt);
+  }
+
+  async createIncidentComment(insertComment: InsertIncidentComment): Promise<IncidentComment> {
+    const [comment] = await db.insert(incidentComments).values(insertComment).returning();
+    return comment;
+  }
+
+  async getServiceDependencies(): Promise<ServiceDependency[]> {
+    return db.select().from(serviceDependencies);
+  }
+
+  async createServiceDependency(parentId: string, childId: string, dependencyType = "requires"): Promise<ServiceDependency> {
+    const [dependency] = await db.insert(serviceDependencies).values({
+      parentId,
+      childId,
+      dependencyType,
+    }).returning();
+    return dependency;
+  }
+
+  async deleteServiceDependency(id: string): Promise<void> {
+    await db.delete(serviceDependencies).where(eq(serviceDependencies.id, id));
   }
 }
 

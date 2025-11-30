@@ -1,8 +1,10 @@
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, MessageSquare } from "lucide-react";
 import { useState } from "react";
+import { IncidentDetailDialog } from "./IncidentDetail";
 
 type IncidentStatus = "investigating" | "identified" | "monitoring" | "resolved";
 
@@ -13,10 +15,14 @@ interface IncidentUpdate {
 }
 
 interface IncidentCardProps {
+  id?: string;
   title: string;
   affectedServices: string[];
   status: IncidentStatus;
+  severity?: "minor" | "major" | "critical";
   startedAt: string;
+  createdAt?: Date | null;
+  resolvedAt?: Date | null;
   updates: IncidentUpdate[];
 }
 
@@ -27,9 +33,26 @@ const statusConfig = {
   resolved: { label: "Resolved", color: "bg-status-operational text-primary-foreground" },
 };
 
-export function IncidentCard({ title, affectedServices, status, startedAt, updates }: IncidentCardProps) {
+export function IncidentCard({ id, title, affectedServices, status, severity = "major", startedAt, createdAt, resolvedAt, updates }: IncidentCardProps) {
   const [isOpen, setIsOpen] = useState(false);
   const config = statusConfig[status];
+
+  const incidentForDetail = id ? {
+    id,
+    title,
+    status,
+    severity,
+    createdAt: createdAt || new Date(),
+    resolvedAt: resolvedAt || null,
+    updates: updates.map((u, i) => ({
+      id: `update-${i}`,
+      incidentId: id,
+      status: u.status,
+      message: u.message,
+      createdAt: new Date(u.timestamp),
+    })),
+    affectedServices,
+  } : null;
 
   return (
     <Card data-testid={`card-incident-${title.toLowerCase().replace(/\s+/g, '-')}`}>
@@ -72,6 +95,19 @@ export function IncidentCard({ title, affectedServices, status, startedAt, updat
                   </div>
                 ))}
               </div>
+              {incidentForDetail && (
+                <div className="pt-2">
+                  <IncidentDetailDialog
+                    incident={incidentForDetail}
+                    trigger={
+                      <Button variant="outline" size="sm" data-testid={`button-view-details-${id}`}>
+                        <MessageSquare className="w-4 h-4 mr-2" />
+                        View Details & Notes
+                      </Button>
+                    }
+                  />
+                </div>
+              )}
             </div>
           </CardContent>
         </CollapsibleContent>
