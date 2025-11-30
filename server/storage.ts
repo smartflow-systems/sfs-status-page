@@ -5,6 +5,7 @@ import {
   incidentUpdates, type IncidentUpdate, type InsertIncidentUpdate,
   incidentMonitors,
   pingHistory, type PingHistory, type InsertPingHistory,
+  subscribers, type Subscriber, type InsertSubscriber,
 } from "@shared/schema";
 import { db, pool } from "./db";
 import { eq, desc, and, gte, inArray } from "drizzle-orm";
@@ -42,6 +43,8 @@ export interface IStorage {
   ): Promise<Incident>;
   
   validateMonitorIds(ids: string[]): Promise<boolean>;
+  
+  createSubscriber(subscriber: InsertSubscriber): Promise<Subscriber>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -237,6 +240,11 @@ export class DatabaseStorage implements IStorage {
     } finally {
       client.release();
     }
+  }
+
+  async createSubscriber(insertSubscriber: InsertSubscriber): Promise<Subscriber> {
+    const [subscriber] = await db.insert(subscribers).values(insertSubscriber).returning();
+    return subscriber;
   }
 }
 

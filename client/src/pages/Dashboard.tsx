@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -9,6 +9,9 @@ import { IncidentCard } from "@/components/IncidentCard";
 import { AddServiceDialog } from "@/components/AddServiceDialog";
 import { CreateIncidentDialog } from "@/components/CreateIncidentDialog";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { LiveIndicator } from "@/components/LiveIndicator";
+import { RealtimeChart, LiveTimeline } from "@/components/RealtimeChart";
+import { AnalyticsDashboard } from "@/components/AnalyticsDashboard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,9 +23,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Activity, AlertTriangle, TrendingUp, Search, Eye, RefreshCw } from "lucide-react";
+import { Activity, AlertTriangle, TrendingUp, Search, Eye, RefreshCw, BarChart3, Rss, Code } from "lucide-react";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { useWebSocket } from "@/hooks/useWebSocket";
 import type { Monitor, Incident, IncidentUpdate } from "@shared/schema";
 
 interface IncidentWithDetails extends Incident {
@@ -42,6 +46,21 @@ export default function Dashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const { toast } = useToast();
+
+  const handleWebSocketEvent = useCallback((event: any) => {
+    if (event.type === "monitor:ping" || event.type === "monitor:status") {
+      queryClient.invalidateQueries({ queryKey: ["/api/monitors"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/status"] });
+    }
+    if (event.type.startsWith("incident:")) {
+      queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/status"] });
+    }
+  }, []);
+
+  const { isConnected } = useWebSocket({
+    onEvent: handleWebSocketEvent,
+  });
 
   const { data: monitors, isLoading: monitorsLoading } = useQuery<Monitor[]>({
     queryKey: ["/api/monitors"],
@@ -157,7 +176,10 @@ export default function Dashboard() {
       <header className="border-b border-border bg-background sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-6 py-4">
           <div className="flex items-center justify-between gap-4">
-            <h1 className="text-2xl font-bold">Dashboard</h1>
+            <div className="flex items-center gap-4">
+              <h1 className="text-2xl font-bold">Dashboard</h1>
+              <LiveIndicator isConnected={isConnected} />
+            </div>
             <div className="flex items-center gap-3">
               <Link href="/" data-testid="link-status-page">
                 <Button variant="outline" size="sm">
@@ -177,6 +199,10 @@ export default function Dashboard() {
             <TabsTrigger value="overview" data-testid="tab-overview">Overview</TabsTrigger>
             <TabsTrigger value="services" data-testid="tab-services">Services</TabsTrigger>
             <TabsTrigger value="incidents" data-testid="tab-incidents">Incidents</TabsTrigger>
+            <TabsTrigger value="analytics" data-testid="tab-analytics">
+              <BarChart3 className="w-4 h-4 mr-1" />
+              Analytics
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-6 mt-6">
@@ -326,6 +352,59 @@ export default function Dashboard() {
                   </CardContent>
                 </Card>
               )}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="analytics" className="space-y-6 mt-6">
+            <AnalyticsDashboard />
+            
+            <div className="grid gap-6 md:grid-cols-2">
+              <Card>
+                <CardContent className="p-6">
+                  <h3 className="font-medium mb-4">Embed Status Badge</h3>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Add this badge to your website to show your current status:
+                  </p>
+                  <div className="bg-muted p-4 rounded-md">
+                    <img 
+                      src="/api/public/badge" 
+                      alt="Status Badge" 
+                      className="mb-4"
+                      data-testid="img-status-badge"
+                    />
+                    <code className="text-xs block overflow-x-auto">
+                      {`<img src="${window.location.origin}/api/public/badge" alt="Status" />`}
+                    </code>
+                  </div>
+                </CardContent>
+              </Card>
+              
+              <Card>
+                <CardContent className="p-6">
+                  <h3 className="font-medium mb-4">RSS Feed</h3>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Subscribe to incident updates via RSS:
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => window.open("/api/public/rss", "_blank")}
+                      data-testid="button-rss-feed"
+                    >
+                      <Rss className="w-4 h-4 mr-2" />
+                      View RSS Feed
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => window.open("/api/public/status", "_blank")}
+                      data-testid="button-json-api"
+                    >
+                      <Code className="w-4 h-4 mr-2" />
+                      JSON API
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
             </div>
           </TabsContent>
         </Tabs>

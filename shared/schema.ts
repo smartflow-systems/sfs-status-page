@@ -134,3 +134,139 @@ export const pingHistoryRelations = relations(pingHistory, ({ one }) => ({
     references: [monitors.id],
   }),
 }));
+
+export const monitorDailyStats = pgTable("monitor_daily_stats", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  monitorId: varchar("monitor_id").notNull().references(() => monitors.id, { onDelete: "cascade" }),
+  date: timestamp("date").notNull(),
+  avgResponseTime: integer("avg_response_time"),
+  p95ResponseTime: integer("p95_response_time"),
+  p99ResponseTime: integer("p99_response_time"),
+  minResponseTime: integer("min_response_time"),
+  maxResponseTime: integer("max_response_time"),
+  uptimePercentage: text("uptime_percentage"),
+  totalChecks: integer("total_checks").default(0),
+  successfulChecks: integer("successful_checks").default(0),
+  failedChecks: integer("failed_checks").default(0),
+});
+
+export type MonitorDailyStats = typeof monitorDailyStats.$inferSelect;
+
+export const maintenanceWindows = pgTable("maintenance_windows", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  title: text("title").notNull(),
+  description: text("description"),
+  startTime: timestamp("start_time").notNull(),
+  endTime: timestamp("end_time").notNull(),
+  status: text("status").notNull().default("scheduled"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertMaintenanceWindowSchema = createInsertSchema(maintenanceWindows).pick({
+  title: true,
+  description: true,
+  startTime: true,
+  endTime: true,
+});
+
+export type InsertMaintenanceWindow = z.infer<typeof insertMaintenanceWindowSchema>;
+export type MaintenanceWindow = typeof maintenanceWindows.$inferSelect;
+
+export const maintenanceMonitors = pgTable("maintenance_monitors", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  maintenanceId: varchar("maintenance_id").notNull().references(() => maintenanceWindows.id, { onDelete: "cascade" }),
+  monitorId: varchar("monitor_id").notNull().references(() => monitors.id, { onDelete: "cascade" }),
+});
+
+export const incidentTemplates = pgTable("incident_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  title: text("title").notNull(),
+  severity: text("severity").notNull().default("major"),
+  description: text("description"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertIncidentTemplateSchema = createInsertSchema(incidentTemplates).pick({
+  name: true,
+  title: true,
+  severity: true,
+  description: true,
+});
+
+export type InsertIncidentTemplate = z.infer<typeof insertIncidentTemplateSchema>;
+export type IncidentTemplate = typeof incidentTemplates.$inferSelect;
+
+export const subscribers = pgTable("subscribers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: text("email").notNull().unique(),
+  isVerified: boolean("is_verified").default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertSubscriberSchema = createInsertSchema(subscribers).pick({
+  email: true,
+});
+
+export type InsertSubscriber = z.infer<typeof insertSubscriberSchema>;
+export type Subscriber = typeof subscribers.$inferSelect;
+
+export const webhooks = pgTable("webhooks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  events: text("events").array().notNull(),
+  isActive: boolean("is_active").default(true),
+  secret: text("secret"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertWebhookSchema = createInsertSchema(webhooks).pick({
+  name: true,
+  url: true,
+  events: true,
+});
+
+export type InsertWebhook = z.infer<typeof insertWebhookSchema>;
+export type Webhook = typeof webhooks.$inferSelect;
+
+export const incidentComments = pgTable("incident_comments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  incidentId: varchar("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").references(() => users.id),
+  content: text("content").notNull(),
+  mentions: text("mentions").array(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertIncidentCommentSchema = createInsertSchema(incidentComments).pick({
+  incidentId: true,
+  userId: true,
+  content: true,
+  mentions: true,
+});
+
+export type InsertIncidentComment = z.infer<typeof insertIncidentCommentSchema>;
+export type IncidentComment = typeof incidentComments.$inferSelect;
+
+export const serviceDependencies = pgTable("service_dependencies", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  parentId: varchar("parent_id").notNull().references(() => monitors.id, { onDelete: "cascade" }),
+  childId: varchar("child_id").notNull().references(() => monitors.id, { onDelete: "cascade" }),
+  dependencyType: text("dependency_type").default("requires"),
+});
+
+export type ServiceDependency = typeof serviceDependencies.$inferSelect;
+
+export const statusPageSettings = pgTable("status_page_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyName: text("company_name").default("Status Monitor"),
+  logoUrl: text("logo_url"),
+  primaryColor: text("primary_color").default("#FFD700"),
+  customCss: text("custom_css"),
+  customJs: text("custom_js"),
+  showUptime: boolean("show_uptime").default(true),
+  showResponseTime: boolean("show_response_time").default(true),
+  showIncidentHistory: boolean("show_incident_history").default(true),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});

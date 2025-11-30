@@ -5,6 +5,16 @@ import { insertMonitorSchema, insertIncidentSchema, insertIncidentUpdateSchema }
 import https from "https";
 import http from "http";
 import { z } from "zod";
+import { eventBus } from "./websocket";
+
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
 
 const updateMonitorSchema = z.object({
   name: z.string().optional(),
@@ -189,6 +199,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         message
       );
       
+      eventBus.emit("incident:created", {
+        id: incident.id,
+        title: incident.title,
+        status: incident.status,
+        severity: incident.severity,
+        message,
+        affectedMonitorIds,
+      });
+      
       res.status(201).json(incident);
     } catch (error) {
       console.error("Failed to create incident:", error);
@@ -213,6 +232,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           message,
         });
       }
+      
+      const eventType = updates.status === "resolved" ? "incident:resolved" : "incident:updated";
+      eventBus.emit(eventType, {
+        id: incident!.id,
+        title: incident!.title,
+        status: incident!.status,
+        message,
+      });
       
       res.json(incident);
     } catch (error) {
@@ -314,7 +341,317 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/analytics/uptime", async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const monitors = await storage.getMonitors();
+      
+      const analytics = await Promise.all(
+        monitors.map(async (monitor) => {
+          const history = await storage.getRecentPingHistory(monitor.id, days * 24);
+          const responseTimes = history
+            .filter(p => p.responseTime !== null)
+            .map(p => p.responseTime as number)
+            .sort((a, b) => a - b);
+          
+          const successCount = history.filter(p => p.status === "operational").length;
+          const uptimePercentage = history.length > 0 
+            ? ((successCount / history.length) * 100).toFixed(2)
+            : "100.00";
+          
+          const avgResponseTime = responseTimes.length > 0
+            ? Math.round(responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length)
+            : 0;
+          
+          const p95Index = Math.floor(responseTimes.length * 0.95);
+          const p99Index = Math.floor(responseTimes.length * 0.99);
+          
+          return {
+            monitorId: monitor.id,
+            monitorName: monitor.name,
+            uptimePercentage,
+            avgResponseTime,
+            p95ResponseTime: responseTimes[p95Index] || 0,
+            p99ResponseTime: responseTimes[p99Index] || 0,
+            minResponseTime: responseTimes[0] || 0,
+            maxResponseTime: responseTimes[responseTimes.length - 1] || 0,
+            totalChecks: history.length,
+            successfulChecks: successCount,
+            failedChecks: history.length - successCount,
+          };
+        })
+      );
+      
+      const overallUptime = analytics.length > 0
+        ? (analytics.reduce((sum, a) => sum + parseFloat(a.uptimePercentage), 0) / analytics.length).toFixed(2)
+        : "100.00";
+      
+      res.json({
+        period: `${days} days`,
+        overallUptime,
+        monitors: analytics,
+      });
+    } catch (error) {
+      console.error("Failed to fetch analytics:", error);
+      res.status(500).json({ error: "Failed to fetch analytics" });
+    }
+  });
+
+  app.get("/api/analytics/trends", async (req, res) => {
+    try {
+      const monitorId = req.query.monitorId as string;
+      const days = parseInt(req.query.days as string) || 7;
+      
+      if (!monitorId) {
+        return res.status(400).json({ error: "Monitor ID is required" });
+      }
+      
+      const history = await storage.getRecentPingHistory(monitorId, days * 24);
+      
+      const hourlyData: { [key: string]: { sum: number; count: number; success: number } } = {};
+      
+      history.forEach(ping => {
+        if (ping.checkedAt) {
+          const hour = new Date(ping.checkedAt);
+          hour.setMinutes(0, 0, 0);
+          const key = hour.toISOString();
+          
+          if (!hourlyData[key]) {
+            hourlyData[key] = { sum: 0, count: 0, success: 0 };
+          }
+          
+          hourlyData[key].sum += ping.responseTime || 0;
+          hourlyData[key].count++;
+          if (ping.status === "operational") {
+            hourlyData[key].success++;
+          }
+        }
+      });
+      
+      const trends = Object.entries(hourlyData)
+        .map(([timestamp, data]) => ({
+          timestamp,
+          avgResponseTime: Math.round(data.sum / data.count),
+          uptimePercentage: ((data.success / data.count) * 100).toFixed(1),
+          checks: data.count,
+        }))
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+      
+      res.json(trends);
+    } catch (error) {
+      console.error("Failed to fetch trends:", error);
+      res.status(500).json({ error: "Failed to fetch trends" });
+    }
+  });
+
+  app.post("/api/subscribers", async (req, res) => {
+    try {
+      const { email } = req.body;
+      if (!email || !email.includes("@")) {
+        return res.status(400).json({ error: "Valid email is required" });
+      }
+      
+      const subscriber = await storage.createSubscriber({ email });
+      
+      eventBus.emit("status:changed", {
+        type: "subscriber_added",
+        email,
+      });
+      
+      res.status(201).json({ message: "Subscribed successfully", id: subscriber.id });
+    } catch (error: any) {
+      if (error.code === "23505") {
+        return res.status(409).json({ error: "Email already subscribed" });
+      }
+      console.error("Failed to subscribe:", error);
+      res.status(500).json({ error: "Failed to subscribe" });
+    }
+  });
+
+  app.get("/api/public/status", async (req, res) => {
+    try {
+      const monitors = await storage.getMonitors();
+      const incidents = await storage.getIncidents();
+      
+      const activeIncidents = incidents
+        .filter(i => i.status !== "resolved")
+        .slice(0, 5);
+      
+      const publicMonitors = monitors.map(m => ({
+        name: m.name,
+        status: m.status,
+        uptime: m.uptime,
+      }));
+      
+      const overallStatus = monitors.some(m => m.status === "down") 
+        ? "down" 
+        : monitors.some(m => m.status === "degraded") 
+          ? "degraded" 
+          : "operational";
+      
+      res.json({
+        status: overallStatus,
+        services: publicMonitors,
+        activeIncidents: activeIncidents.length,
+        lastUpdated: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Failed to fetch public status:", error);
+      res.status(500).json({ error: "Failed to fetch status" });
+    }
+  });
+
+  app.get("/api/public/badge", async (req, res) => {
+    try {
+      const monitors = await storage.getMonitors();
+      const overallStatus = monitors.some(m => m.status === "down") 
+        ? "down" 
+        : monitors.some(m => m.status === "degraded") 
+          ? "degraded" 
+          : "operational";
+      
+      const color = overallStatus === "operational" 
+        ? "#22c55e" 
+        : overallStatus === "degraded" 
+          ? "#f59e0b" 
+          : "#ef4444";
+      
+      const label = overallStatus === "operational" 
+        ? "All Systems Operational" 
+        : overallStatus === "degraded" 
+          ? "Degraded Performance" 
+          : "Service Disruption";
+      
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="150" height="20">
+          <linearGradient id="b" x2="0" y2="100%">
+            <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
+            <stop offset="1" stop-opacity=".1"/>
+          </linearGradient>
+          <clipPath id="a">
+            <rect width="150" height="20" rx="3" fill="#fff"/>
+          </clipPath>
+          <g clip-path="url(#a)">
+            <path fill="#555" d="M0 0h45v20H0z"/>
+            <path fill="${color}" d="M45 0h105v20H45z"/>
+            <path fill="url(#b)" d="M0 0h150v20H0z"/>
+          </g>
+          <g fill="#fff" text-anchor="middle" font-family="Verdana,sans-serif" font-size="11">
+            <text x="22" y="15" fill="#010101" fill-opacity=".3">status</text>
+            <text x="22" y="14">status</text>
+            <text x="97" y="15" fill="#010101" fill-opacity=".3">${label}</text>
+            <text x="97" y="14">${label}</text>
+          </g>
+        </svg>
+      `.trim();
+      
+      res.setHeader("Content-Type", "image/svg+xml");
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.send(svg);
+    } catch (error) {
+      console.error("Failed to generate badge:", error);
+      res.status(500).json({ error: "Failed to generate badge" });
+    }
+  });
+
+  app.get("/api/public/rss", async (req, res) => {
+    try {
+      const incidents = await storage.getIncidents();
+      const recentIncidents = incidents.slice(0, 20);
+      
+      const items = await Promise.all(
+        recentIncidents.map(async (incident) => {
+          const updates = await storage.getIncidentUpdates(incident.id);
+          const latestUpdate = updates[0];
+          
+          return `
+            <item>
+              <title>${escapeXml(incident.title)}</title>
+              <description>${escapeXml(latestUpdate?.message || "No updates yet")}</description>
+              <pubDate>${new Date(incident.createdAt || Date.now()).toUTCString()}</pubDate>
+              <guid>${incident.id}</guid>
+              <category>${incident.severity}</category>
+            </item>
+          `;
+        })
+      );
+      
+      const rss = `<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0">
+          <channel>
+            <title>Status Monitor - Incident Feed</title>
+            <link>${req.protocol}://${req.get("host")}</link>
+            <description>Latest incidents and status updates</description>
+            <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
+            ${items.join("")}
+          </channel>
+        </rss>
+      `.trim();
+      
+      res.setHeader("Content-Type", "application/rss+xml");
+      res.send(rss);
+    } catch (error) {
+      console.error("Failed to generate RSS:", error);
+      res.status(500).json({ error: "Failed to generate RSS" });
+    }
+  });
+
+  app.get("/api/reports/download", async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const monitors = await storage.getMonitors();
+      const incidents = await storage.getIncidents();
+      
+      const analytics = await Promise.all(
+        monitors.map(async (monitor) => {
+          const history = await storage.getRecentPingHistory(monitor.id, days * 24);
+          const successCount = history.filter(p => p.status === "operational").length;
+          const uptimePercentage = history.length > 0 
+            ? ((successCount / history.length) * 100).toFixed(2)
+            : "100.00";
+          
+          return {
+            name: monitor.name,
+            type: monitor.type,
+            uptime: `${uptimePercentage}%`,
+            totalChecks: history.length,
+            successfulChecks: successCount,
+            failedChecks: history.length - successCount,
+          };
+        })
+      );
+      
+      const report = {
+        generatedAt: new Date().toISOString(),
+        period: `Last ${days} days`,
+        summary: {
+          totalServices: monitors.length,
+          totalIncidents: incidents.length,
+          averageUptime: analytics.length > 0
+            ? (analytics.reduce((sum, a) => sum + parseFloat(a.uptime), 0) / analytics.length).toFixed(2) + "%"
+            : "100.00%",
+        },
+        services: analytics,
+        incidents: incidents.slice(0, 50).map(i => ({
+          title: i.title,
+          severity: i.severity,
+          status: i.status,
+          createdAt: i.createdAt,
+          resolvedAt: i.resolvedAt,
+        })),
+      };
+      
+      res.setHeader("Content-Disposition", `attachment; filename=status-report-${days}d.json`);
+      res.json(report);
+    } catch (error) {
+      console.error("Failed to generate report:", error);
+      res.status(500).json({ error: "Failed to generate report" });
+    }
+  });
+
   const httpServer = createServer(app);
+
+  eventBus.initialize(httpServer);
 
   startPingScheduler();
 
@@ -381,6 +718,15 @@ async function startPingScheduler() {
             lastChecked: new Date(),
             responseTime: result.responseTime,
             uptime,
+          });
+          
+          eventBus.emit("monitor:ping", {
+            monitorId: monitor.id,
+            monitorName: monitor.name,
+            status: result.status,
+            responseTime: result.responseTime,
+            uptime,
+            timestamp: Date.now(),
           });
           
           console.log(`Checked ${monitor.name}: ${result.status} (${result.responseTime}ms)`);

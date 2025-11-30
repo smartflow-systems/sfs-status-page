@@ -1,14 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState, useCallback } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
 import { SystemStatusBanner } from "@/components/SystemStatusBanner";
 import { ServiceListItem } from "@/components/ServiceListItem";
 import { IncidentCard } from "@/components/IncidentCard";
+import { LiveIndicator } from "@/components/LiveIndicator";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Bell } from "lucide-react";
+import { Bell, CheckCircle } from "lucide-react";
 import { Link } from "wouter";
+import { useToast } from "@/hooks/use-toast";
+import { useWebSocket } from "@/hooks/useWebSocket";
 import type { Monitor, Incident, IncidentUpdate } from "@shared/schema";
 
 interface IncidentWithDetails extends Incident {
@@ -24,6 +29,24 @@ interface StatusData {
 }
 
 export default function StatusPage() {
+  const [email, setEmail] = useState("");
+  const [subscribed, setSubscribed] = useState(false);
+  const { toast } = useToast();
+
+  const handleWebSocketEvent = useCallback((event: any) => {
+    if (event.type === "monitor:ping" || event.type === "monitor:status") {
+      queryClient.invalidateQueries({ queryKey: ["/api/monitors"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/status"] });
+    }
+    if (event.type.startsWith("incident:")) {
+      queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
+    }
+  }, []);
+
+  const { isConnected } = useWebSocket({
+    onEvent: handleWebSocketEvent,
+  });
+
   const { data: monitors, isLoading: monitorsLoading } = useQuery<Monitor[]>({
     queryKey: ["/api/monitors"],
   });
@@ -35,6 +58,26 @@ export default function StatusPage() {
   const { data: status } = useQuery<StatusData>({
     queryKey: ["/api/status"],
     refetchInterval: 30000,
+  });
+
+  const subscribeMutation = useMutation({
+    mutationFn: async (email: string) => {
+      return apiRequest("POST", "/api/subscribers", { email });
+    },
+    onSuccess: () => {
+      setSubscribed(true);
+      toast({
+        title: "Subscribed!",
+        description: "You'll receive notifications about status updates.",
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to subscribe. Please try again.",
+        variant: "destructive",
+      });
+    },
   });
 
   const recentIncidents = incidents?.slice(0, 5) || [];
@@ -66,7 +109,10 @@ export default function StatusPage() {
       <header className="border-b border-border bg-background sticky top-0 z-50">
         <div className="max-w-5xl mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
-            <h1 className="text-2xl font-bold">Status Monitor</h1>
+            <div className="flex items-center gap-4">
+              <h1 className="text-2xl font-bold">Status Monitor</h1>
+              <LiveIndicator isConnected={isConnected} />
+            </div>
             <div className="flex items-center gap-2">
               <Link href="/dashboard">
                 <Button variant="outline" size="sm" data-testid="link-dashboard">
@@ -89,18 +135,37 @@ export default function StatusPage() {
           </div>
           <SystemStatusBanner status={status?.overallStatus || "operational"} />
           <div className="mt-6 flex justify-center">
-            <div className="flex gap-3 flex-wrap justify-center">
-              <Input
-                type="email"
-                placeholder="your@email.com"
-                className="w-64"
-                data-testid="input-subscribe-email"
-              />
-              <Button data-testid="button-subscribe">
-                <Bell className="w-4 h-4 mr-2" />
-                Subscribe to Updates
-              </Button>
-            </div>
+            {subscribed ? (
+              <div className="flex items-center gap-2 text-green-500">
+                <CheckCircle className="w-5 h-5" />
+                <span>Subscribed to updates</span>
+              </div>
+            ) : (
+              <form 
+                className="flex gap-3 flex-wrap justify-center"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (email) subscribeMutation.mutate(email);
+                }}
+              >
+                <Input
+                  type="email"
+                  placeholder="your@email.com"
+                  className="w-64"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  data-testid="input-subscribe-email"
+                />
+                <Button 
+                  type="submit"
+                  disabled={subscribeMutation.isPending}
+                  data-testid="button-subscribe"
+                >
+                  <Bell className="w-4 h-4 mr-2" />
+                  {subscribeMutation.isPending ? "Subscribing..." : "Subscribe to Updates"}
+                </Button>
+              </form>
+            )}
           </div>
         </section>
 
