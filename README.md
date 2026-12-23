@@ -1,6 +1,6 @@
 # 🚀 SFS Status Page - Powerhouse Monitoring Platform
 
-A **production-ready status page and uptime monitoring platform** built with modern technologies. Crush the competition with features like AI-powered incident detection, multi-tenant architecture, real-time WebSocket updates, and comprehensive integrations.
+A **status page and uptime monitoring platform in development** built with modern technologies. Crush the competition with features like AI-powered incident detection, multi-tenant architecture, real-time WebSocket updates, and comprehensive integrations.
 
 ## ✨ Features
 
