@@ -551,7 +551,7 @@ export type Service = typeof services.$inferSelect;
 export type InsertService = z.infer<typeof insertServiceSchema>;
 
 export type Monitor = typeof monitors.$inferSelect;
-export type InsertMonitor = z.infer<typeof insertMonitorSchema>;
+export type InsertMonitor = typeof monitors.$inferInsert;
 
 export type Metric = typeof metrics.$inferSelect;
 
@@ -586,6 +586,6 @@ export type Subscriber = typeof subscribers.$inferSelect;
 export type InsertSubscriber = z.infer<typeof insertSubscriberSchema>;
 
 export type Integration = typeof integrations.$inferSelect;
-export type InsertIntegration = z.infer<typeof insertIntegrationSchema>;
+export type InsertIntegration = typeof integrations.$inferInsert;
 
 export type Component = typeof components.$inferSelect;
