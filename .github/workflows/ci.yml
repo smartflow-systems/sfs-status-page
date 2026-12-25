@@ -62,7 +62,6 @@ jobs:
   runtime-smoke:
     name: Isolated Runtime Smoke Test
     runs-on: ubuntu-latest
-    needs: build
     timeout-minutes: 5
     env:
       NODE_ENV: production
