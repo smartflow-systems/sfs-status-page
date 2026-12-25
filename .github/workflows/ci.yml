@@ -64,7 +64,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      NODE_ENV: production
       PORT: "5000"
       # Deliberately unreachable local endpoint: no real database or secret is used.
       DATABASE_URL: "postgres://smoke:smoke@127.0.0.1:1/smoke?sslmode=disable"
@@ -84,6 +83,8 @@ jobs:
         run: npm run build
 
       - name: Start isolated application
+        env:
+          NODE_ENV: production
         run: |
           npm run start > /tmp/sfs-status-page.log 2>&1 &
           echo $! > /tmp/sfs-status-page.pid
