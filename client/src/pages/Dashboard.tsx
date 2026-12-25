@@ -170,8 +170,6 @@ export default function Dashboard() {
                   name={service.name}
                   type={service.type as "api" | "website" | "database" | "cdn"}
                   status={service.status as "operational" | "degraded" | "down"}
-                  uptime={service.uptime || "0.0"}
-                  responseTime={service.responseTime || 0}
                   onClick={() => console.log(`Viewing ${service.name} details`)}
                 />
               ))}
