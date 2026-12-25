@@ -61,6 +61,21 @@ const validateBody = (schema: z.ZodSchema) => {
 // ============================================================================
 
 export function setupApiRoutes(app: Express) {
+  // Temporary fail-closed mode: expose only the public status-page read endpoint.
+  // The current x-user-id header is not authentication and cannot protect tenant data.
+  app.use("/api", (req, res, next) => {
+    const requestPath = req.originalUrl.split("?")[0];
+    const isPublicStatusRead =
+      req.method === "GET" &&
+      /^\/api\/public\/status\/[a-z0-9][a-z0-9-]*$/i.test(requestPath);
+
+    if (isPublicStatusRead) return next();
+
+    return res.status(503).json({
+      error: "Management API is temporarily disabled pending real authentication and authorisation.",
+      code: "STATUS_PAGE_SAFE_MODE",
+    });
+  });
   // -------------------------
   // AUTH ROUTES
   // -------------------------
@@ -649,9 +664,32 @@ export function setupApiRoutes(app: Express) {
           logoUrl: workspace.logoUrl,
           primaryColor: workspace.primaryColor,
         },
-        services,
-        activeIncidents,
-        upcomingMaintenance,
+        services: services.map((service) => ({
+          id: service.id,
+          name: service.name,
+          description: service.description,
+          type: service.type,
+          status: service.status,
+          displayOrder: service.displayOrder,
+        })),
+        activeIncidents: activeIncidents.map((incident: any) => ({
+          id: incident.id,
+          title: incident.title,
+          description: incident.description,
+          status: incident.status,
+          severity: incident.severity,
+          createdAt: incident.createdAt,
+          updatedAt: incident.updatedAt,
+          resolvedAt: incident.resolvedAt,
+        })),
+        upcomingMaintenance: upcomingMaintenance.map((maintenance) => ({
+          id: maintenance.id,
+          title: maintenance.title,
+          description: maintenance.description,
+          status: maintenance.status,
+          scheduledStart: maintenance.scheduledStart,
+          scheduledEnd: maintenance.scheduledEnd,
+        })),
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
