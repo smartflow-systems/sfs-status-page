@@ -549,6 +549,7 @@ export type InsertWorkspace = z.infer<typeof insertWorkspaceSchema>;
 
 export type Service = typeof services.$inferSelect;
 export type InsertService = z.infer<typeof insertServiceSchema>;
+export type UpdateService = Partial<InsertService>;
 
 export type Monitor = typeof monitors.$inferSelect;
 export type InsertMonitor = typeof monitors.$inferInsert;
@@ -557,6 +558,7 @@ export type Metric = typeof metrics.$inferSelect;
 
 export type Incident = typeof incidents.$inferSelect;
 export type InsertIncident = z.infer<typeof insertIncidentSchema>;
+export type UpdateIncident = Partial<InsertIncident>;
 
 export type IncidentUpdate = typeof incidentUpdates.$inferSelect;
 export type InsertIncidentUpdate = z.infer<typeof insertIncidentUpdateSchema>;
