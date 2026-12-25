@@ -1,7 +1,6 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
-import { monitoringEngine } from "./monitoring";
 
 const app = express();
 
@@ -79,18 +78,12 @@ app.use((req, res, next) => {
   }, async () => {
     log(`serving on port ${port}`);
 
-    // Start monitoring engine in production
-    if (app.get("env") !== "development") {
-      await monitoringEngine.start();
-    } else {
-      log("⚠️  Monitoring engine disabled in development mode");
-    }
+    log("Monitoring disabled until authentication and SSRF protections are implemented.");
   });
 
   // Graceful shutdown
   process.on("SIGTERM", () => {
     log("SIGTERM received, shutting down gracefully...");
-    monitoringEngine.stop();
     server.close(() => {
       log("Server closed");
       process.exit(0);

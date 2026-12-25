@@ -14,7 +14,7 @@ export class NotificationService {
     if (!workspace) return;
 
     const subscribers = await storage.getSubscribers(workspace.id);
-    const verified Subscribers = subscribers.filter((s) => s.verified);
+    const verifiedSubscribers = subscribers.filter((s) => s.verified);
 
     for (const subscriber of verifiedSubscribers) {
       await this.sendIncidentEmail(subscriber.email, {
