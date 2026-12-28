@@ -1,5 +1,6 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { rateLimit } from "express-rate-limit";
+import helmet from "helmet";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 
@@ -21,6 +22,32 @@ app.use(
     limit: rateLimitPerMinute * 5,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+  })
+);
+
+// Security headers. The CSP is written for what the client actually loads:
+// same-origin bundles, theme CSS/JS and favicon; Google Fonts (stylesheet
+// from fonts.googleapis.com, font files from fonts.gstatic.com); inline
+// styles, which React libraries apply at runtime (style-src only — scripts
+// stay 'self'); and workspace logos, which are operator-supplied URLs, so
+// images may be any https origin as well as same-origin/data/blob. API
+// calls and the /ws WebSocket are same-origin by construction.
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+        imgSrc: ["'self'", "data:", "blob:", "https:"],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'self'"],
+        formAction: ["'self'"],
+      },
+    },
   })
 );
 
