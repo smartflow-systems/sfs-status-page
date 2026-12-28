@@ -691,8 +691,11 @@ export function setupApiRoutes(app: Express) {
           scheduledEnd: maintenance.scheduledEnd,
         })),
       });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
+    } catch (error) {
+      // Public endpoint: never leak internal error detail to anonymous
+      // callers. Log the real error server-side only.
+      console.error("Public status lookup failed:", error);
+      res.status(500).json({ error: "Status is unavailable right now." });
     }
   });
 }
