@@ -10,8 +10,8 @@ interface ServiceCardProps {
   name: string;
   type?: ServiceType;
   status: StatusType;
-  uptime: string;
-  responseTime: number;
+  uptime?: string;
+  responseTime?: number;
   onClick?: () => void;
 }
 
@@ -56,7 +56,7 @@ export function ServiceCard({
               Uptime (30d)
             </div>
             <div className="text-2xl font-bold tabular-nums mt-1" data-testid={`text-uptime-${name.toLowerCase().replace(/\s+/g, '-')}`}>
-              {uptime}%
+              {uptime ?? "Not available"}{uptime ? "%" : ""}
             </div>
           </div>
           <div>
@@ -64,11 +64,11 @@ export function ServiceCard({
               Response Time
             </div>
             <div className="text-2xl font-bold tabular-nums mt-1" data-testid={`text-response-time-${name.toLowerCase().replace(/\s+/g, '-')}`}>
-              {responseTime}ms
+              {responseTime === undefined ? "Not available" : `${responseTime}ms`}
             </div>
           </div>
         </div>
-        <ResponseTimeChart height={50} />
+        {responseTime !== undefined && <ResponseTimeChart height={50} />}
       </CardContent>
     </Card>
   );

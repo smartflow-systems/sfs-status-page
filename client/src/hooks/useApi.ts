@@ -160,6 +160,7 @@ export function useUptimeRecords(serviceId: string, limit: number = 100) {
 // ========================================
 
 type IncidentWithUpdates = Incident & {
+  affectedServices?: string[];
   updates: Array<{
     id: string;
     incidentId: string;

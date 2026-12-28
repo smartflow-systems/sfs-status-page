@@ -1,4 +1,5 @@
 import type { Express, Request, Response, NextFunction } from "express";
+import { rateLimit } from "express-rate-limit";
 import { storage } from "../storage";
 import { z } from "zod";
 import {
@@ -61,6 +62,21 @@ const validateBody = (schema: z.ZodSchema) => {
 // ============================================================================
 
 export function setupApiRoutes(app: Express) {
+  // Temporary fail-closed mode: expose only the public status-page read endpoint.
+  // The current x-user-id header is not authentication and cannot protect tenant data.
+  app.use("/api", (req, res, next) => {
+    const requestPath = req.originalUrl.split("?")[0];
+    const isPublicStatusRead =
+      req.method === "GET" &&
+      /^\/api\/public\/status\/[a-z0-9][a-z0-9-]*$/i.test(requestPath);
+
+    if (isPublicStatusRead) return next();
+
+    return res.status(503).json({
+      error: "Management API is temporarily disabled pending real authentication and authorisation.",
+      code: "STATUS_PAGE_SAFE_MODE",
+    });
+  });
   // -------------------------
   // AUTH ROUTES
   // -------------------------
@@ -626,6 +642,17 @@ export function setupApiRoutes(app: Express) {
     }
   });
 
+  // Stricter per-IP limit for the unauthenticated public status API: each
+  // hit runs database queries, so it gets the plain per-minute budget
+  // (RATE_LIMIT_PER_MINUTE, default 60) rather than the global allowance.
+  const publicApiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: parseInt(process.env.RATE_LIMIT_PER_MINUTE || "60", 10) || 60,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+  });
+  app.use("/api/public/", publicApiLimiter);
+
   // -------------------------
   // PUBLIC STATUS PAGE ROUTES (no auth required)
   // -------------------------
@@ -649,12 +676,38 @@ export function setupApiRoutes(app: Express) {
           logoUrl: workspace.logoUrl,
           primaryColor: workspace.primaryColor,
         },
-        services,
-        activeIncidents,
-        upcomingMaintenance,
+        services: services.map((service) => ({
+          id: service.id,
+          name: service.name,
+          description: service.description,
+          type: service.type,
+          status: service.status,
+          displayOrder: service.displayOrder,
+        })),
+        activeIncidents: activeIncidents.map((incident: any) => ({
+          id: incident.id,
+          title: incident.title,
+          description: incident.description,
+          status: incident.status,
+          severity: incident.severity,
+          createdAt: incident.createdAt,
+          updatedAt: incident.updatedAt,
+          resolvedAt: incident.resolvedAt,
+        })),
+        upcomingMaintenance: upcomingMaintenance.map((maintenance) => ({
+          id: maintenance.id,
+          title: maintenance.title,
+          description: maintenance.description,
+          status: maintenance.status,
+          scheduledStart: maintenance.scheduledStart,
+          scheduledEnd: maintenance.scheduledEnd,
+        })),
       });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
+    } catch (error) {
+      // Public endpoint: never leak internal error detail to anonymous
+      // callers. Log the real error server-side only.
+      console.error("Public status lookup failed:", error);
+      res.status(500).json({ error: "Status is unavailable right now." });
     }
   });
 }

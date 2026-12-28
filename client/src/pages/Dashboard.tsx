@@ -131,8 +131,6 @@ export default function Dashboard() {
                   name={service.name}
                   type={service.type as "api" | "website" | "database" | "cdn"}
                   status={service.status as "operational" | "degraded" | "down"}
-                  uptime={service.uptime || "0.0"}
-                  responseTime={service.responseTime || 0}
                   onClick={() => console.log(`Viewing ${service.name} details`)}
                 />
               ))}
@@ -172,8 +170,6 @@ export default function Dashboard() {
                   name={service.name}
                   type={service.type as "api" | "website" | "database" | "cdn"}
                   status={service.status as "operational" | "degraded" | "down"}
-                  uptime={service.uptime || "0.0"}
-                  responseTime={service.responseTime || 0}
                   onClick={() => console.log(`Viewing ${service.name} details`)}
                 />
               ))}
@@ -197,8 +193,8 @@ export default function Dashboard() {
             <div className="space-y-4">
               {incidents.map((incident) => {
                 // Map service IDs to service names
-                const affectedServiceNames = incident.affectedServices
-                  .map((serviceId) => {
+                const affectedServiceNames = (incident.affectedServices ?? [])
+                  .map((serviceId: string) => {
                     const service = services.find(s => s.id === serviceId);
                     return service?.name || serviceId;
                   });
@@ -208,10 +204,10 @@ export default function Dashboard() {
                   title: incident.title,
                   affectedServices: affectedServiceNames,
                   status: incident.status as "investigating" | "identified" | "monitoring" | "resolved",
-                  startedAt: incident.startedAt
-                    ? new Date(incident.startedAt).toLocaleString()
+                  startedAt: incident.createdAt
+                    ? new Date(incident.createdAt).toLocaleString()
                     : "Unknown",
-                  updates: incident.updates.map(update => ({
+                  updates: (incident.updates ?? []).map(update => ({
                     timestamp: update.createdAt
                       ? new Date(update.createdAt).toLocaleString()
                       : "Unknown",
