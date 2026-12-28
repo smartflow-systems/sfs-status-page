@@ -1,8 +1,28 @@
 import express, { type Request, Response, NextFunction } from "express";
+import { rateLimit } from "express-rate-limit";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 
 const app = express();
+
+// Replit deploys sit behind a proxy: trust one proxy hop so req.ip is the
+// real client IP and per-IP rate limits apply per visitor, not per proxy.
+app.set("trust proxy", 1);
+
+// Per-minute request budget (RATE_LIMIT_PER_MINUTE, default 60). The global
+// limiter allows 5x that across the whole app; the public status API gets
+// the strict per-minute budget itself (see server/api/routes.ts).
+const rateLimitPerMinute =
+  parseInt(process.env.RATE_LIMIT_PER_MINUTE || "60", 10) || 60;
+
+app.use(
+  rateLimit({
+    windowMs: 60 * 1000,
+    limit: rateLimitPerMinute * 5,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+  })
+);
 
 declare module 'http' {
   interface IncomingMessage {

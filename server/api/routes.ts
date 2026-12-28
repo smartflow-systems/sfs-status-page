@@ -1,4 +1,5 @@
 import type { Express, Request, Response, NextFunction } from "express";
+import { rateLimit } from "express-rate-limit";
 import { storage } from "../storage";
 import { z } from "zod";
 import {
@@ -640,6 +641,17 @@ export function setupApiRoutes(app: Express) {
       res.status(500).json({ error: error.message });
     }
   });
+
+  // Stricter per-IP limit for the unauthenticated public status API: each
+  // hit runs database queries, so it gets the plain per-minute budget
+  // (RATE_LIMIT_PER_MINUTE, default 60) rather than the global allowance.
+  const publicApiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: parseInt(process.env.RATE_LIMIT_PER_MINUTE || "60", 10) || 60,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+  });
+  app.use("/api/public/", publicApiLimiter);
 
   // -------------------------
   // PUBLIC STATUS PAGE ROUTES (no auth required)
