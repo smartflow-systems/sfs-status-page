@@ -28,17 +28,27 @@ app.use(
 // Security headers. The CSP is written for what the client actually loads:
 // same-origin bundles, theme CSS/JS and favicon; Google Fonts (stylesheet
 // from fonts.googleapis.com, font files from fonts.gstatic.com); inline
-// styles, which React libraries apply at runtime (style-src only — scripts
-// stay 'self'); and workspace logos, which are operator-supplied URLs, so
-// images may be any https origin as well as same-origin/data/blob. API
-// calls and the /ws WebSocket are same-origin by construction.
+// styles, which React libraries apply at runtime (style-src only); and
+// workspace logos, which are operator-supplied URLs, so images may be any
+// https origin as well as same-origin/data/blob. API calls and the /ws
+// WebSocket are same-origin by construction.
+//
+// Development exception: Vite's React plugin (@vitejs/plugin-react) injects
+// an INLINE module script (the fast-refresh "preamble") into the dev
+// index.html, and every transformed component module throws
+// "@vitejs/plugin-react can't detect preamble" if that script did not run.
+// A script-src of 'self' alone makes the browser refuse the inline script,
+// so the dev page renders blank. Production is unaffected (the built client
+// has no inline scripts), so 'unsafe-inline' is allowed for scripts in
+// development only; the production policy below is unchanged.
+const isDevelopment = app.get("env") === "development";
 app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
         baseUri: ["'self'"],
-        scriptSrc: ["'self'"],
+        scriptSrc: isDevelopment ? ["'self'", "'unsafe-inline'"] : ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
         imgSrc: ["'self'", "data:", "blob:", "https:"],
